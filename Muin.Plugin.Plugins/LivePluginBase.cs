@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Muin.Plugin.Hosting;
 
@@ -6,8 +5,8 @@ namespace Muin.QQBotPlugin.Plugins;
 
 /// <summary>
 /// 直播查询类插件的公共逻辑：关注 / 通知用户管理、定时轮询开播状态、开播推送。
-/// 消息通过 <see cref="PluginMessage"/> 返回；定时任务触发时的开播通知，
-/// 通过配置里的 NotifyUrl 回调宿主接口主动推送（宿主负责真正发送 QQ 消息）。
+/// 被动命令通过 <see cref="PluginMessage"/> 返回；定时任务检测到开播后，
+/// 通过 <see cref="IPluginContext.Push"/> 把消息交给宿主主动推送（宿主负责真正发送 QQ 消息）。
 /// </summary>
 public abstract class LivePluginBase : IPlugin
 {
@@ -26,28 +25,12 @@ public abstract class LivePluginBase : IPlugin
 
   private const string TaskKey = "live-check";
   private const string TimerMessage = "check";
-  // 旧版本写死在配置里的地址，端口与实际宿主不符；启动时由环境变量注入后自动修正
-  private const string LegacyNotifyUrl = "http://127.0.0.1:8001/api/plugin/notify";
-  private const string NotifyUrlVariable = "MUIN_PLUGIN_NOTIFY_URL";
-  private const string NotifyTokenVariable = "MUIN_PLUGIN_NOTIFY_TOKEN";
 
   /// <summary>查询单个直播间状态</summary>
   protected abstract Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string roomId, HttpClient http);
 
-  /// <summary>插件加载：校正主动推送地址、写入默认配置并注册定时轮询</summary>
-  public void OnLoad(IPluginContext context)
-  {
-    var store = new PluginConfigStore(context.ConfigPath);
-    var configured = store.Get("NotifyUrl");
-    var injected = Environment.GetEnvironmentVariable(NotifyUrlVariable);
-    // 宿主每次启动按实际监听端口注入；仅当配置为空或仍是旧默认值时覆盖，保留用户自定义地址
-    var url = !string.IsNullOrWhiteSpace(injected) &&
-              (string.IsNullOrWhiteSpace(configured) || configured == LegacyNotifyUrl)
-      ? injected
-      : (string.IsNullOrWhiteSpace(configured) ? LegacyNotifyUrl : configured);
-    if (url != configured) store.Set("NotifyUrl", url);
-    context.Schedule(TaskKey, Interval, TimerMessage);
-  }
+  /// <summary>插件加载：注册定时轮询（主动推送通道由宿主注入，插件无需知道宿主地址）</summary>
+  public void OnLoad(IPluginContext context) => context.Schedule(TaskKey, Interval, TimerMessage);
 
   /// <summary>插件卸载：定时任务由管理器统一停止，此处无需额外释放</summary>
   public void OnUnload() { }
@@ -56,7 +39,7 @@ public abstract class LivePluginBase : IPlugin
   {
     if (string.IsNullOrWhiteSpace(msg)) return (false, []);
 
-    // 定时任务触发的消息：轮询状态，返回值会被管理器忽略，通知走主动推送
+    // 定时任务触发的消息：轮询开播状态，不产生被动回复；开播通知走 context.Push 主动推送
     if (msg == TimerMessage)
     {
       CheckLiveTimer(context);
@@ -150,7 +133,7 @@ public abstract class LivePluginBase : IPlugin
         var status = store.Get("LiveStatus");
         if (ReadStatus(status, room) == isLive) continue;
         store.Set("LiveStatus", WriteStatus(status, room, isLive));
-        if (isLive) NotifyAsync(context, store, messages).GetAwaiter().GetResult();
+        if (isLive) PushLive(context, store, messages);
       }
       catch (Exception e)
       {
@@ -159,40 +142,20 @@ public abstract class LivePluginBase : IPlugin
     }
   }
 
-  /// <summary>回调宿主接口，把开播消息推送给每个通知用户</summary>
-  private static async Task NotifyAsync(
+  /// <summary>把开播消息交给宿主，主动推送给每个通知用户</summary>
+  private static void PushLive(
     IPluginContext context,
     PluginConfigStore store,
     IReadOnlyList<PluginMessage> messages)
   {
-    var url = store.Get("NotifyUrl");
     var users = SplitList(store.Get("Users"));
-    if (string.IsNullOrWhiteSpace(url) || users.Count == 0 || messages.Count == 0) return;
+    if (users.Count == 0 || messages.Count == 0) return;
 
-    using var http = context.HttpClient;
     foreach (var user in users)
     {
-      var payload = new
-      {
-        TargetId = user,
-        TargetType = "c2c",
-        Messages = messages.Select(m => new
-        {
-          Type = (int)m.Type,
-          SupType = m.SupType.HasValue ? (int)m.SupType.Value : (int?)null,
-          Content = m.Content
-        }).ToArray()
-      };
-      try
-      {
-        using var response = await http.PostAsJsonAsync(url, payload);
-        if (!response.IsSuccessStatusCode)
-          WriteLog(context, $"推送 {user} 失败：{(int)response.StatusCode} {response.StatusCode}");
-      }
-      catch (Exception e)
-      {
-        WriteLog(context, $"推送 {user} 异常：{e}");
-      }
+      // Push 只表示宿主已受理，真正的发送由宿主异步完成
+      if (!context.Push(user, PluginTargetType.User, messages))
+        WriteLog(context, $"推送 {user} 失败：宿主未受理");
     }
   }
 

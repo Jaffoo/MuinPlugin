@@ -61,6 +61,13 @@ public sealed class PluginManager : IAsyncDisposable
   }
 
   /// <summary>
+  /// 主动推送通道，由宿主在加载插件前注入。返回消息是否已被受理，
+  /// 同步返回以免阻塞调度线程，实际发送由宿主自行排队处理。
+  /// 未注入时 <see cref="IPluginContext.Push"/> 返回 false。
+  /// </summary>
+  public Func<string, PluginTargetType, IReadOnlyList<PluginMessage>, bool>? MessageSender { get; set; }
+
+  /// <summary>
   /// 初始化插件管理器
   /// </summary>
   public PluginManager(string pluginPath = "", string configPath = "", string logPath = "", string dependencePath = "")
@@ -721,6 +728,26 @@ public sealed class PluginManager : IAsyncDisposable
       manager.Schedule(plugin, taskKey, interval, message);
     public bool Cancel(string taskKey) => manager.CancelTask(plugin, taskKey);
     public IReadOnlyList<PluginTaskStatus> Tasks => manager.GetTasks(plugin);
+
+    public bool Push(string targetId, PluginTargetType targetType, IReadOnlyList<PluginMessage> messages)
+    {
+      var sender = manager.MessageSender;
+      if (sender is null)
+      {
+        manager.Log(plugin, "主动推送失败：宿主未配置 MessageSender");
+        return false;
+      }
+      try
+      {
+        return sender(targetId, targetType, messages);
+      }
+      catch (Exception e)
+      {
+        // 推送通道异常不应让定时任务被判定为执行失败
+        manager.Log(plugin, $"主动推送异常：{e}");
+        return false;
+      }
+    }
   }
 
   private sealed class AssemblyLoadResult

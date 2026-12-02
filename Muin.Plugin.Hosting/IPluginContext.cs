@@ -49,8 +49,20 @@ public sealed record PluginTaskStatus(
 }
 
 /// <summary>
-/// 插件上下文。插件通过它访问配置路径并注册/取消定时任务，
-/// 定时任务的调度与执行由 <see cref="PluginManager"/> 负责。
+/// 主动推送的目标类型。框架不绑定具体平台，由宿主映射到自己的会话类型。
+/// </summary>
+public enum PluginTargetType
+{
+  /// <summary>单聊 / 用户</summary>
+  User,
+
+  /// <summary>群</summary>
+  Group
+}
+
+/// <summary>
+/// 插件上下文。插件通过它访问配置路径、注册/取消定时任务，
+/// 以及把定时任务产生的消息主动推送给宿主。
 /// </summary>
 public interface IPluginContext
 {
@@ -96,4 +108,17 @@ public interface IPluginContext
   /// 本插件已注册的定时任务状态列表（只读快照，含运行状态与执行统计）
   /// </summary>
   IReadOnlyList<PluginTaskStatus> Tasks { get; }
+
+  /// <summary>
+  /// 主动推送消息：供定时任务等非用户消息触发的场景使用。
+  /// 插件只负责声明目标与内容，真正的发送由宿主完成。
+  /// </summary>
+  /// <param name="targetId">推送目标标识，由宿主解释（如用户 / 群 OpenId）</param>
+  /// <param name="targetType">目标类型</param>
+  /// <param name="messages">消息列表</param>
+  /// <returns>
+  /// 宿主是否已受理。返回 true 仅表示已进入宿主的发送队列，不代表消息已送达；
+  /// 宿主未配置推送通道或处理异常时返回 false。
+  /// </returns>
+  bool Push(string targetId, PluginTargetType targetType, IReadOnlyList<PluginMessage> messages);
 }
