@@ -3,6 +3,9 @@ namespace Muin.Plugin.Hosting;
 /// <summary>
 /// 插件接口
 /// </summary>
+/// <remarks>
+/// 插件在宿主进程内加载，拥有与宿主相同的权限。仅在可信来源下安装插件。
+/// </remarks>
 public interface IPlugin
 {
   /// <summary>

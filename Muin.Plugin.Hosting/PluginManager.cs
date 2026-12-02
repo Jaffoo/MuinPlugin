@@ -10,7 +10,7 @@ public sealed class PluginManager : IAsyncDisposable
   private readonly PluginConfig _config;
 
   // 保护插件集合与 ALC 映射，避免执行过程中加载/卸载导致集合被修改
-  private readonly object _sync = new();
+  private readonly Lock _sync = new();
   private readonly List<IPlugin> _plugins = [];
   private readonly Dictionary<IPlugin, PluginLoadContext> _contexts =
     new(ReferenceEqualityComparer.Instance);
@@ -197,7 +197,7 @@ public sealed class PluginManager : IAsyncDisposable
   /// <summary>
   /// 扫描插件目录下的所有 DLL
   /// </summary>
-  private IEnumerable<string> EnumeratePluginFiles()
+  private string[] EnumeratePluginFiles()
   {
     try
     {
@@ -230,7 +230,7 @@ public sealed class PluginManager : IAsyncDisposable
       }
       catch (ReflectionTypeLoadException e)
       {
-        types = e.Types.Where(t => t is not null).Cast<Type>().ToArray();
+        types = [.. e.Types.Where(t => t is not null).Cast<Type>()];
       }
 
       foreach (var type in types)
@@ -306,7 +306,7 @@ public sealed class PluginManager : IAsyncDisposable
     public required List<IPlugin> Plugins { get; init; }
   }
 
-  private static readonly object _logLock = new();
+  private static readonly Lock _logLock = new();
   /// <summary>
   /// 日志
   /// </summary>
