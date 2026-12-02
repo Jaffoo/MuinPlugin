@@ -10,6 +10,9 @@ public sealed class EchoPlugin : IPlugin
   public string Author { get; set; } = "verify";
   public string Command { get; set; } = "/echo";
 
-  public List<PluginMessage> Invoke(string msg, string configPath) =>
-    [new PluginMessage { Success = true, Type = PlgMsgType.Text, Content = $"echo:{msg}" }];
+  public List<PluginMessage> Invoke(string msg, string configPath)
+  {
+    File.WriteAllText(Path.ChangeExtension(configPath, ".called"), msg);
+    return [new PluginMessage { Success = true, Type = PlgMsgType.Text, Content = $"echo:{msg}" }];
+  }
 }
