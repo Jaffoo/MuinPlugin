@@ -167,7 +167,7 @@ public sealed class PluginManager : IAsyncDisposable
       }
       catch (Exception e)
       {
-        Log(item, e.Message);
+        Log(item, e.ToString());
       }
   }
 
@@ -186,7 +186,7 @@ public sealed class PluginManager : IAsyncDisposable
     }
     catch (Exception e)
     {
-      Log(plugin, e.Message);
+      Log(plugin, e.ToString());
       throw;
     }
   }
