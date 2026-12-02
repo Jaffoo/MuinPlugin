@@ -11,10 +11,16 @@
     <Company>None</Company>
     <Product>Muin</Product>
     <Description>可以集成到任何项目中的插件系统</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="FluentScheduler" />
+  </ItemGroup>
+
+  <!-- README 位于解决方案根目录，打包时放到 nupkg 根目录供 nuget.org 展示 -->
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
 </Project>

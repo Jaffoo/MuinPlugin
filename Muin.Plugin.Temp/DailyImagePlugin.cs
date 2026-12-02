@@ -19,6 +19,7 @@ public sealed class DailyImagePlugin : IPlugin
   public string Version { get; set; } = "1.0.0";
   public string Author { get; set; } = "Muin";
   public string Command { get; set; } = "/60s";
+  public string Desc { get; set; } = "调用 pearapi 获取「60 秒读懂世界」图片";
 
   public void OnLoad(IPluginContext context)
   {
