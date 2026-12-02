@@ -45,11 +45,11 @@ public sealed class PluginManager : IAsyncDisposable
   }
 
   /// <summary>
-  /// 当前所有插件的定时任务（返回快照）
+  /// 当前所有插件的定时任务状态（纯数据快照，可安全序列化与缓存，不暴露调度器）
   /// </summary>
-  public IReadOnlyList<PluginTaskInfo> Tasks
+  public IReadOnlyList<PluginTaskStatus> Tasks
   {
-    get { lock (_sync) return [.. _tasks.Values.Select(t => t.Info)]; }
+    get { lock (_sync) return [.. _tasks.Values.Select(t => t.Snapshot())]; }
   }
 
   /// <summary>
@@ -292,11 +292,12 @@ public sealed class PluginManager : IAsyncDisposable
   {
     if (string.IsNullOrWhiteSpace(taskKey)) throw new ArgumentException("taskKey 不能为空", nameof(taskKey));
 
+    var identifier = TaskIdentifier(plugin.Key, taskKey);
     Schedule schedule;
     try
     {
       schedule = new Schedule(
-        _ => InvokeScheduled(plugin, message),
+        _ => InvokeScheduled(plugin, message, identifier),
         cronExpression);
     }
     catch (Exception e)
@@ -315,11 +316,12 @@ public sealed class PluginManager : IAsyncDisposable
     if (string.IsNullOrWhiteSpace(taskKey)) throw new ArgumentException("taskKey 不能为空", nameof(taskKey));
     ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(interval, TimeSpan.Zero);
 
+    var identifier = TaskIdentifier(plugin.Key, taskKey);
     Schedule schedule;
     try
     {
       schedule = new Schedule(
-        _ => InvokeScheduled(plugin, message),
+        _ => InvokeScheduled(plugin, message, identifier),
         run => run.Every(interval));
     }
     catch (Exception e)
@@ -350,7 +352,6 @@ public sealed class PluginManager : IAsyncDisposable
         if (e.Exception is not null)
           Log(plugin, $"定时任务 {taskKey} 执行异常：{e.Exception}");
       };
-
       _tasks[identifier] = entry;
       schedule.Start();
       return identifier;
@@ -358,25 +359,105 @@ public sealed class PluginManager : IAsyncDisposable
   }
 
   /// <summary>
-  /// 定时任务到点回调插件
+  /// 定时任务到点回调插件，并记录执行统计
   /// </summary>
-  private Task InvokeScheduled(IPlugin plugin, string message)
+  private Task InvokeScheduled(IPlugin plugin, string message, string identifier)
   {
+    TaskEntry? entry;
     lock (_sync)
     {
-      // 插件已卸载或被禁用则不再执行
+      // 插件已卸载、被禁用或任务已被移除时不再执行
       if (!_plugins.Contains(plugin) || _disabledKeys.Contains(plugin.Key)) return Task.CompletedTask;
+      if (!_tasks.TryGetValue(identifier, out entry)) return Task.CompletedTask;
     }
 
+    entry.MarkStarted();
     try
     {
       plugin.Invoke(message, GetPluginContext(plugin));
+      entry.MarkFinished(null);
     }
     catch (Exception e)
     {
+      entry.MarkFinished(e);
       Log(plugin, $"定时任务执行异常：{e}");
     }
     return Task.CompletedTask;
+  }
+
+  /// <summary>
+  /// 暂停定时任务：停止调度但保留任务与其执行统计，可用 <see cref="ResumeTask"/> 恢复
+  /// </summary>
+  /// <param name="identifier">任务唯一标识（<see cref="Tasks"/> 中的 Identifier）</param>
+  /// <returns>任务存在且此前处于运行状态时返回 true</returns>
+  public bool PauseTask(string identifier)
+  {
+    lock (_sync)
+    {
+      if (!_tasks.TryGetValue(identifier, out var entry) || !entry.Schedule.Running) return false;
+      entry.Schedule.Stop();
+      return true;
+    }
+  }
+
+  /// <summary>
+  /// 恢复被暂停的定时任务
+  /// </summary>
+  /// <returns>任务存在、此前已暂停且所属插件仍已加载时返回 true</returns>
+  public bool ResumeTask(string identifier)
+  {
+    lock (_sync)
+    {
+      if (!_tasks.TryGetValue(identifier, out var entry) || entry.Schedule.Running) return false;
+      // 插件已卸载时不恢复，避免出现「显示运行却永不执行」的幽灵任务
+      if (!_plugins.Any(p => p.Key == entry.Info.PluginKey)) return false;
+      entry.Schedule.Start();
+      return true;
+    }
+  }
+
+  /// <summary>
+  /// 立即手动执行一次定时任务（不改变调度状态，执行结果计入统计）
+  /// </summary>
+  public bool TriggerTask(string identifier)
+  {
+    IPlugin? plugin;
+    string message;
+    lock (_sync)
+    {
+      if (!_tasks.TryGetValue(identifier, out var entry)) return false;
+      if (_disabledKeys.Contains(entry.Info.PluginKey)) return false;
+      plugin = _plugins.FirstOrDefault(p => p.Key == entry.Info.PluginKey);
+      message = entry.Info.Message;
+    }
+    if (plugin is null) return false;
+
+    // InvokeScheduled 内部同步执行完毕，忽略其占位 Task
+    _ = InvokeScheduled(plugin, message, identifier);
+    return true;
+  }
+
+  /// <summary>
+  /// 停止并移除指定定时任务
+  /// </summary>
+  public bool RemoveTask(string identifier)
+  {
+    TaskEntry? entry;
+    lock (_sync)
+      _tasks.Remove(identifier, out entry);
+
+    if (entry is null) return false;
+    TryStopTask(entry);
+    return true;
+  }
+
+  /// <summary>
+  /// 获取指定定时任务的当前状态快照
+  /// </summary>
+  public PluginTaskStatus? GetTask(string identifier)
+  {
+    lock (_sync)
+      return _tasks.TryGetValue(identifier, out var entry) ? entry.Snapshot() : null;
   }
 
   private bool CancelTask(IPlugin plugin, string taskKey)
@@ -408,10 +489,10 @@ public sealed class PluginManager : IAsyncDisposable
       TryStopTask(task);
   }
 
-  private IReadOnlyList<PluginTaskInfo> GetTasks(IPlugin plugin)
+  private IReadOnlyList<PluginTaskStatus> GetTasks(IPlugin plugin)
   {
     lock (_sync)
-      return [.. _tasks.Values.Where(t => t.Info.PluginKey == plugin.Key).Select(t => t.Info)];
+      return [.. _tasks.Values.Where(t => t.Info.PluginKey == plugin.Key).Select(t => t.Snapshot())];
   }
 
   private static string TaskIdentifier(string pluginKey, string taskKey) => $"{pluginKey}::{taskKey}";
@@ -555,11 +636,76 @@ public sealed class PluginManager : IAsyncDisposable
     catch { /* 卸载失败不应影响其余插件 */ }
   }
 
+  /// <summary>
+  /// 任务内部条目：持有调度器实例与运行时统计。仅由管理器在锁内访问，不对外暴露。
+  /// </summary>
   private sealed class TaskEntry(string identifier, PluginTaskInfo info, Schedule schedule)
   {
+    // 统计由 FluentScheduler 的回调线程写入、由查询线程读取，用独立锁避免与 _sync 相互嵌套
+    private readonly Lock _stateLock = new();
+    private long _runCount;
+    private long _failureCount;
+    private DateTimeOffset? _startedAt;
+    private DateTimeOffset? _lastRunTime;
+    private DateTimeOffset? _lastSuccessTime;
+    private TimeSpan? _lastDuration;
+    private string? _lastError;
+
     public string Identifier { get; } = identifier;
     public PluginTaskInfo Info { get; } = info;
     public Schedule Schedule { get; } = schedule;
+
+    public void MarkStarted()
+    {
+      lock (_stateLock)
+      {
+        _startedAt = DateTimeOffset.Now;
+        _runCount++;
+      }
+    }
+
+    public void MarkFinished(Exception? error)
+    {
+      lock (_stateLock)
+      {
+        var now = DateTimeOffset.Now;
+        if (_startedAt is not null) _lastDuration = now - _startedAt.Value;
+        _lastRunTime = now;
+        if (error is null)
+        {
+          _lastSuccessTime = now;
+          _lastError = null;
+        }
+        else
+        {
+          _failureCount++;
+          _lastError = error.ToString();
+        }
+      }
+    }
+
+    /// <summary>生成纯数据状态快照；调用方需持有 _sync</summary>
+    public PluginTaskStatus Snapshot()
+    {
+      lock (_stateLock)
+        return new PluginTaskStatus(
+          Identifier,
+          Info.PluginKey,
+          Info.TaskKey,
+          Info.Message,
+          Info.Schedule,
+          Schedule.Running,
+          ToOffset(Schedule.NextRun),
+          _lastRunTime,
+          _lastSuccessTime,
+          _runCount,
+          _failureCount,
+          _lastDuration,
+          _lastError);
+    }
+
+    private static DateTimeOffset? ToOffset(DateTime? value) =>
+      value is null ? null : new DateTimeOffset(value.Value);
   }
 
   /// <summary>
@@ -574,7 +720,7 @@ public sealed class PluginManager : IAsyncDisposable
     public string Schedule(string taskKey, TimeSpan interval, string message) =>
       manager.Schedule(plugin, taskKey, interval, message);
     public bool Cancel(string taskKey) => manager.CancelTask(plugin, taskKey);
-    public IReadOnlyList<PluginTaskInfo> Tasks => manager.GetTasks(plugin);
+    public IReadOnlyList<PluginTaskStatus> Tasks => manager.GetTasks(plugin);
   }
 
   private sealed class AssemblyLoadResult

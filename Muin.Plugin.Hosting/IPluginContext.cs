@@ -14,6 +14,41 @@ public sealed record PluginTaskInfo(
   string Schedule);
 
 /// <summary>
+/// 定时任务运行时状态（只读数据快照，可安全序列化与缓存，不持有调度器引用）
+/// </summary>
+/// <param name="Identifier">任务全局唯一标识，作为暂停/恢复/移除/立即执行的句柄</param>
+/// <param name="PluginKey">所属插件唯一标识</param>
+/// <param name="TaskKey">任务键（插件内唯一）</param>
+/// <param name="Message">触发时传给插件的消息</param>
+/// <param name="ScheduleExpression">调度表达式（cron 或间隔）</param>
+/// <param name="IsRunning">调度是否正在运行（暂停后为 false）</param>
+/// <param name="NextRunTime">下次预计执行时间（暂停时为 null）</param>
+/// <param name="LastRunTime">最后一次实际执行结束时间（含手动触发）</param>
+/// <param name="LastSuccessTime">最后一次执行成功的时间</param>
+/// <param name="RunCount">累计执行次数</param>
+/// <param name="FailureCount">累计失败次数</param>
+/// <param name="LastDuration">最后一次执行耗时</param>
+/// <param name="LastError">最近一次执行失败的错误信息；成功后清空</param>
+public sealed record PluginTaskStatus(
+  string Identifier,
+  string PluginKey,
+  string TaskKey,
+  string Message,
+  string ScheduleExpression,
+  bool IsRunning,
+  DateTimeOffset? NextRunTime,
+  DateTimeOffset? LastRunTime,
+  DateTimeOffset? LastSuccessTime,
+  long RunCount,
+  long FailureCount,
+  TimeSpan? LastDuration,
+  string? LastError)
+{
+  /// <summary>是否已暂停（调度未运行）</summary>
+  public bool IsPaused => !IsRunning;
+}
+
+/// <summary>
 /// 插件上下文。插件通过它访问配置路径并注册/取消定时任务，
 /// 定时任务的调度与执行由 <see cref="PluginManager"/> 负责。
 /// </summary>
@@ -58,7 +93,7 @@ public interface IPluginContext
   bool Cancel(string taskKey);
 
   /// <summary>
-  /// 本插件已注册的定时任务列表
+  /// 本插件已注册的定时任务状态列表（只读快照，含运行状态与执行统计）
   /// </summary>
-  IReadOnlyList<PluginTaskInfo> Tasks { get; }
+  IReadOnlyList<PluginTaskStatus> Tasks { get; }
 }
