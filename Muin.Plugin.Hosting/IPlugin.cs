@@ -34,9 +34,23 @@ public interface IPlugin
   string Command { get; set; }
 
   /// <summary>
+  /// 插件加载完成后调用：初始化资源、注册定时任务
+  /// </summary>
+  /// <param name="context">插件上下文：配置路径、定时任务注册/取消</param>
+  /// <remarks>此时插件已加入管理器，任务注册后立即生效。异常会导致插件回滚卸载。</remarks>
+  void OnLoad(IPluginContext context);
+
+  /// <summary>
+  /// 插件卸载前调用：释放资源
+  /// </summary>
+  /// <remarks>调用时该插件的定时任务已全部停止。异常只记日志，不影响卸载。</remarks>
+  void OnUnload();
+
+  /// <summary>
   /// 插件接收并处理
   /// </summary>
-  /// <param name="msg"></param>
+  /// <param name="msg">消息</param>
+  /// <param name="context">插件上下文：配置路径、定时任务注册/取消</param>
   /// <returns></returns>
-  List<PluginMessage> Invoke(string msg, string configPath);
+  List<PluginMessage> Invoke(string msg, IPluginContext context);
 }

@@ -1,4 +1,5 @@
 using System.Reflection;
+using FluentScheduler;
 
 namespace Muin.Plugin.Hosting;
 
@@ -9,11 +10,14 @@ public sealed class PluginManager : IAsyncDisposable
 {
   private readonly PluginConfig _config;
 
-  // 保护插件集合与 ALC 映射，避免执行过程中加载/卸载导致集合被修改
+  // 保护插件集合、上下文映射与任务表，避免执行过程中加载/卸载导致集合被修改
   private readonly Lock _sync = new();
   private readonly List<IPlugin> _plugins = [];
-  private readonly Dictionary<IPlugin, PluginLoadContext> _contexts =
+  private readonly Dictionary<IPlugin, PluginLoadContext> _loadContexts =
     new(ReferenceEqualityComparer.Instance);
+  private readonly Dictionary<IPlugin, PluginContext> _pluginContexts =
+    new(ReferenceEqualityComparer.Instance);
+  private readonly Dictionary<string, TaskEntry> _tasks = [];
 
   /// <summary>
   /// 当前已加载的插件数量
@@ -26,6 +30,14 @@ public sealed class PluginManager : IAsyncDisposable
   public IReadOnlyList<IPlugin> Plugins
   {
     get { lock (_sync) return [.. _plugins]; }
+  }
+
+  /// <summary>
+  /// 当前所有插件的定时任务（返回快照）
+  /// </summary>
+  public IReadOnlyList<PluginTaskInfo> Tasks
+  {
+    get { lock (_sync) return [.. _tasks.Values.Select(t => t.Info)]; }
   }
 
   /// <summary>
@@ -109,34 +121,28 @@ public sealed class PluginManager : IAsyncDisposable
   }
 
   /// <summary>
-  /// 禁用所有插件
+  /// 禁用所有插件（停任务 → OnUnload → 移出集合 → 卸载上下文）
   /// </summary>
   public void Stop()
   {
-    PluginLoadContext[] contexts;
-    lock (_sync)
+    foreach (var plugin in Plugins)
     {
-      contexts = [.. _contexts.Values.Distinct()];
-      _contexts.Clear();
-      _plugins.Clear();
+      CancelPluginTasks(plugin);
+      RemovePlugin(plugin);
     }
-
-    foreach (var context in contexts)
-      TryUnloadContext(context);
   }
 
   /// <summary>
-  /// 禁用指定插件
+  /// 禁用指定插件（停任务 → OnUnload → 移出集合 → 卸载上下文）
   /// </summary>
   /// <param name="key">插件唯一标识</param>
   public void Stop(string key)
   {
-    IPlugin[] targets;
-    lock (_sync)
-      targets = [.. _plugins.Where(p => p.Key == key)];
-
-    foreach (var plugin in targets)
+    foreach (var plugin in Plugins.Where(p => p.Key == key))
+    {
+      CancelPluginTasks(plugin);
       RemovePlugin(plugin);
+    }
   }
 
   /// <summary>
@@ -163,7 +169,7 @@ public sealed class PluginManager : IAsyncDisposable
     foreach (var item in list)
       try
       {
-        item.Invoke(msg, GetConfigPath(item));
+        item.Invoke(msg, GetPluginContext(item));
       }
       catch (Exception e)
       {
@@ -182,7 +188,7 @@ public sealed class PluginManager : IAsyncDisposable
       ?? throw new KeyNotFoundException($"The Key '{key}' not in Plugins");
     try
     {
-      plugin.Invoke(msg, GetConfigPath(plugin));
+      plugin.Invoke(msg, GetPluginContext(plugin));
     }
     catch (Exception e)
     {
@@ -191,8 +197,159 @@ public sealed class PluginManager : IAsyncDisposable
     }
   }
 
+  private PluginContext GetPluginContext(IPlugin plugin)
+  {
+    lock (_sync)
+    {
+      if (_pluginContexts.TryGetValue(plugin, out var context)) return context;
+      context = new PluginContext(this, plugin);
+      _pluginContexts[plugin] = context;
+      return context;
+    }
+  }
+
   private string GetConfigPath(IPlugin plugin) =>
     Path.Combine(_config.ConfigPath, plugin.Name + ".json");
+
+  /// <summary>
+  /// 注册定时任务（由插件上下文回调）
+  /// </summary>
+  private string Schedule(IPlugin plugin, string taskKey, string cronExpression, string message)
+  {
+    if (string.IsNullOrWhiteSpace(taskKey)) throw new ArgumentException("taskKey 不能为空", nameof(taskKey));
+
+    Schedule schedule;
+    try
+    {
+      schedule = new Schedule(
+        _ => InvokeScheduled(plugin, message),
+        cronExpression);
+    }
+    catch (Exception e)
+    {
+      Log(plugin, $"注册定时任务 {taskKey} 失败：{e}");
+      throw;
+    }
+    return RegisterTask(plugin, taskKey, schedule, message, cronExpression);
+  }
+
+  /// <summary>
+  /// 注册固定间隔定时任务（由插件上下文回调）
+  /// </summary>
+  private string Schedule(IPlugin plugin, string taskKey, TimeSpan interval, string message)
+  {
+    if (string.IsNullOrWhiteSpace(taskKey)) throw new ArgumentException("taskKey 不能为空", nameof(taskKey));
+    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(interval, TimeSpan.Zero);
+
+    Schedule schedule;
+    try
+    {
+      schedule = new Schedule(
+        _ => InvokeScheduled(plugin, message),
+        run => run.Every(interval));
+    }
+    catch (Exception e)
+    {
+      Log(plugin, $"注册定时任务 {taskKey} 失败：{e}");
+      throw;
+    }
+    return RegisterTask(plugin, taskKey, schedule, message, $"Every {interval}");
+  }
+
+  private string RegisterTask(IPlugin plugin, string taskKey, Schedule schedule, string message, string expression)
+  {
+    var identifier = TaskIdentifier(plugin.Key, taskKey);
+
+    lock (_sync)
+    {
+      // 同一 taskKey 重复注册：覆盖旧任务
+      if (_tasks.Remove(identifier, out var old))
+        TryStopTask(old);
+
+      var entry = new TaskEntry(
+        identifier,
+        new PluginTaskInfo(plugin.Key, taskKey, message, expression),
+        schedule);
+
+      schedule.JobEnded += (_, e) =>
+      {
+        if (e.Exception is not null)
+          Log(plugin, $"定时任务 {taskKey} 执行异常：{e.Exception}");
+      };
+
+      _tasks[identifier] = entry;
+      schedule.Start();
+      return identifier;
+    }
+  }
+
+  /// <summary>
+  /// 定时任务到点回调插件
+  /// </summary>
+  private Task InvokeScheduled(IPlugin plugin, string message)
+  {
+    lock (_sync)
+    {
+      // 插件已被卸载则不再执行
+      if (!_plugins.Contains(plugin)) return Task.CompletedTask;
+    }
+
+    try
+    {
+      plugin.Invoke(message, GetPluginContext(plugin));
+    }
+    catch (Exception e)
+    {
+      Log(plugin, $"定时任务执行异常：{e}");
+    }
+    return Task.CompletedTask;
+  }
+
+  private bool CancelTask(IPlugin plugin, string taskKey)
+  {
+    var identifier = TaskIdentifier(plugin.Key, taskKey);
+    TaskEntry? entry;
+    lock (_sync)
+      _tasks.Remove(identifier, out entry);
+
+    if (entry is null) return false;
+    TryStopTask(entry);
+    return true;
+  }
+
+  /// <summary>
+  /// 停止并清除指定插件的全部定时任务（卸载前调用）
+  /// </summary>
+  private void CancelPluginTasks(IPlugin plugin)
+  {
+    TaskEntry[] tasks;
+    lock (_sync)
+    {
+      tasks = [.. _tasks.Values.Where(t => t.Info.PluginKey == plugin.Key)];
+      foreach (var task in tasks)
+        _tasks.Remove(task.Identifier);
+    }
+
+    foreach (var task in tasks)
+      TryStopTask(task);
+  }
+
+  private IReadOnlyList<PluginTaskInfo> GetTasks(IPlugin plugin)
+  {
+    lock (_sync)
+      return [.. _tasks.Values.Where(t => t.Info.PluginKey == plugin.Key).Select(t => t.Info)];
+  }
+
+  private static string TaskIdentifier(string pluginKey, string taskKey) => $"{pluginKey}::{taskKey}";
+
+  private static void TryStopTask(TaskEntry entry)
+  {
+    try
+    {
+      entry.Schedule.Stop();
+    }
+    catch { /* 停止失败不应影响其余任务 */ }
+  }
 
   /// <summary>
   /// 扫描插件目录下的所有 DLL
@@ -270,12 +427,26 @@ public sealed class PluginManager : IAsyncDisposable
     {
       if (_plugins.Any(p => p.Key == plugin.Key)) return false;
       _plugins.Add(plugin);
-      _contexts[plugin] = context;
+      _loadContexts[plugin] = context;
+    }
+
+    // 加入集合后再回调，保证 context 可用、注册的任务立即生效
+    try
+    {
+      plugin.OnLoad(GetPluginContext(plugin));
       return true;
+    }
+    catch (Exception e)
+    {
+      Log(plugin, $"OnLoad 执行异常：{e}");
+      // 回滚：清掉 OnLoad 中可能已注册的任务，移出集合但不调 OnUnload（初始化未完成）
+      CancelPluginTasks(plugin);
+      RemovePlugin(plugin, notify: false);
+      return false;
     }
   }
 
-  private void RemovePlugin(IPlugin plugin)
+  private void RemovePlugin(IPlugin plugin, bool notify = true)
   {
     PluginLoadContext? context;
     var unload = false;
@@ -284,20 +455,51 @@ public sealed class PluginManager : IAsyncDisposable
       var index = _plugins.FindIndex(p => ReferenceEquals(p, plugin));
       if (index < 0) return;
       _plugins.RemoveAt(index);
+      _pluginContexts.Remove(plugin);
 
-      if (_contexts.Remove(plugin, out context))
-        unload = !_contexts.Values.Any(c => ReferenceEquals(c, context));
+      if (_loadContexts.Remove(plugin, out context))
+        unload = !_loadContexts.Values.Any(c => ReferenceEquals(c, context));
     }
+
+    // 先通知插件释放资源，再卸载程序集；失败只记日志，不阻断卸载
+    if (notify) TryOnUnload(plugin);
 
     // 同程序集下还有其他插件时保留上下文，否则彻底卸载
     if (unload && context is not null)
       TryUnloadContext(context);
   }
 
+  private void TryOnUnload(IPlugin plugin)
+  {
+    try { plugin.OnUnload(); }
+    catch (Exception e) { Log(plugin, $"OnUnload 执行异常：{e}"); }
+  }
+
   private static void TryUnloadContext(PluginLoadContext context)
   {
     try { context.Unload(); }
     catch { /* 卸载失败不应影响其余插件 */ }
+  }
+
+  private sealed class TaskEntry(string identifier, PluginTaskInfo info, Schedule schedule)
+  {
+    public string Identifier { get; } = identifier;
+    public PluginTaskInfo Info { get; } = info;
+    public Schedule Schedule { get; } = schedule;
+  }
+
+  /// <summary>
+  /// 插件上下文实现，代理到管理器的调度与配置服务
+  /// </summary>
+  private sealed class PluginContext(PluginManager manager, IPlugin plugin) : IPluginContext
+  {
+    public string ConfigPath => manager.GetConfigPath(plugin);
+    public string Schedule(string taskKey, string cronExpression, string message) =>
+      manager.Schedule(plugin, taskKey, cronExpression, message);
+    public string Schedule(string taskKey, TimeSpan interval, string message) =>
+      manager.Schedule(plugin, taskKey, interval, message);
+    public bool Cancel(string taskKey) => manager.CancelTask(plugin, taskKey);
+    public IReadOnlyList<PluginTaskInfo> Tasks => manager.GetTasks(plugin);
   }
 
   private sealed class AssemblyLoadResult
@@ -342,7 +544,7 @@ public sealed class PluginManager : IAsyncDisposable
   }
 
   /// <summary>
-  /// 卸载所有插件并释放其程序集占用
+  /// 停止所有定时任务并卸载所有插件
   /// </summary>
   public async Task UnloadAsync()
   {
