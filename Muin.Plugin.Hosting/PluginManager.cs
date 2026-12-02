@@ -10,6 +10,15 @@ public sealed class PluginManager : IAsyncDisposable
 {
   private readonly PluginConfig _config;
 
+  // 所有插件共享的连接池；交给插件的 HttpClient 只是不拥有 handler 的壳，可安全 Dispose
+  private readonly SocketsHttpHandler _httpHandler = new();
+  private static readonly TimeSpan _httpTimeout = TimeSpan.FromSeconds(30);
+
+  private HttpClient CreateHttpClient() => new(_httpHandler, disposeHandler: false)
+  {
+    Timeout = _httpTimeout
+  };
+
   // 保护插件集合、上下文映射与任务表，避免执行过程中加载/卸载导致集合被修改
   private readonly Lock _sync = new();
   private readonly List<IPlugin> _plugins = [];
@@ -18,6 +27,9 @@ public sealed class PluginManager : IAsyncDisposable
   private readonly Dictionary<IPlugin, PluginContext> _pluginContexts =
     new(ReferenceEqualityComparer.Instance);
   private readonly Dictionary<string, TaskEntry> _tasks = [];
+
+  // 禁用状态由管理器维护，与插件实例/程序集生命周期分离
+  private readonly HashSet<string> _disabledKeys = new(StringComparer.Ordinal);
 
   /// <summary>
   /// 当前已加载的插件数量
@@ -38,6 +50,14 @@ public sealed class PluginManager : IAsyncDisposable
   public IReadOnlyList<PluginTaskInfo> Tasks
   {
     get { lock (_sync) return [.. _tasks.Values.Select(t => t.Info)]; }
+  }
+
+  /// <summary>
+  /// 当前被禁用的插件 Key（返回快照）
+  /// </summary>
+  public IReadOnlyList<string> DisabledKeys
+  {
+    get { lock (_sync) return [.. _disabledKeys.OrderBy(x => x, StringComparer.Ordinal)]; }
   }
 
   /// <summary>
@@ -156,25 +176,70 @@ public sealed class PluginManager : IAsyncDisposable
   }
 
   /// <summary>
+  /// 暂时禁用插件：保留实例与任务，但不响应消息，定时任务触发时直接跳过
+  /// </summary>
+  /// <param name="key">插件唯一标识</param>
+  public void Disable(string key)
+  {
+    if (string.IsNullOrWhiteSpace(key)) return;
+    lock (_sync)
+      _disabledKeys.Add(key);
+  }
+
+  /// <summary>
+  /// 重新启用插件；若插件尚未加载，会在加载后保持禁用
+  /// </summary>
+  /// <param name="key">插件唯一标识</param>
+  public void Enable(string key)
+  {
+    if (string.IsNullOrWhiteSpace(key)) return;
+    lock (_sync)
+      _disabledKeys.Remove(key);
+  }
+
+  /// <summary>
+  /// 判断插件是否已启用（未加载的 Key 默认视为启用）
+  /// </summary>
+  public bool IsEnabled(string key)
+  {
+    lock (_sync)
+      return !_disabledKeys.Contains(key);
+  }
+
+  /// <summary>
   /// 执行插件
   /// </summary>
   /// <param name="msg">消息</param>
   /// <param name="command">命令，为空则执行所有插件</param>
-  public void Invoke(string msg, string command = "")
+  /// <returns>各插件的执行结果（含插件标识），执行异常的插件不出现在结果中</returns>
+  public IReadOnlyList<PluginInvokeResult> Invoke(string msg, string command = "")
   {
-    IReadOnlyList<IPlugin> list = string.IsNullOrWhiteSpace(command)
-      ? Plugins
-      : [.. Plugins.Where(x => x.Command == command)];
+    IReadOnlyList<IPlugin> list;
+    lock (_sync)
+    {
+      IEnumerable<IPlugin> source = string.IsNullOrWhiteSpace(command)
+        ? _plugins
+        : _plugins.Where(x => x.Command == command);
+      list = [.. source.Where(x => !_disabledKeys.Contains(x.Key))];
+    }
 
+    List<PluginInvokeResult> results = [];
     foreach (var item in list)
       try
       {
-        item.Invoke(msg, GetPluginContext(item));
+        var (success, messages) = item.Invoke(msg, GetPluginContext(item));
+        if (!success) continue;
+        results.Add(new PluginInvokeResult(
+          item.Key,
+          item.Name,
+          messages
+          ));
       }
       catch (Exception e)
       {
         Log(item, e.ToString());
       }
+    return results;
   }
 
   /// <summary>
@@ -182,13 +247,22 @@ public sealed class PluginManager : IAsyncDisposable
   /// </summary>
   /// <param name="key">插件唯一标识</param>
   /// <param name="msg">消息</param>
-  public void InvokePlugin(string key, string msg)
+  /// <returns>插件返回的消息列表</returns>
+  public List<PluginMessage> InvokePlugin(string key, string msg)
   {
-    var plugin = Plugins.FirstOrDefault(x => x.Key == key)
-      ?? throw new KeyNotFoundException($"The Key '{key}' not in Plugins");
+    IPlugin plugin;
+    lock (_sync)
+    {
+      plugin = _plugins.FirstOrDefault(x => x.Key == key)
+        ?? throw new KeyNotFoundException($"The Key '{key}' not in Plugins");
+      if (_disabledKeys.Contains(key))
+        throw new InvalidOperationException($"The plugin '{key}' is disabled");
+    }
     try
     {
-      plugin.Invoke(msg, GetPluginContext(plugin));
+      var (success, messages) = plugin.Invoke(msg, GetPluginContext(plugin));
+      if (success) return messages;
+      return [];
     }
     catch (Exception e)
     {
@@ -290,8 +364,8 @@ public sealed class PluginManager : IAsyncDisposable
   {
     lock (_sync)
     {
-      // 插件已被卸载则不再执行
-      if (!_plugins.Contains(plugin)) return Task.CompletedTask;
+      // 插件已卸载或被禁用则不再执行
+      if (!_plugins.Contains(plugin) || _disabledKeys.Contains(plugin.Key)) return Task.CompletedTask;
     }
 
     try
@@ -494,6 +568,7 @@ public sealed class PluginManager : IAsyncDisposable
   private sealed class PluginContext(PluginManager manager, IPlugin plugin) : IPluginContext
   {
     public string ConfigPath => manager.GetConfigPath(plugin);
+    public HttpClient HttpClient => manager.CreateHttpClient();
     public string Schedule(string taskKey, string cronExpression, string message) =>
       manager.Schedule(plugin, taskKey, cronExpression, message);
     public string Schedule(string taskKey, TimeSpan interval, string message) =>
@@ -521,6 +596,7 @@ public sealed class PluginManager : IAsyncDisposable
     msg.Add($"---------- Key:{plugin.Key};Name:{plugin.Name};Version:{plugin.Version};Date:{DateTime.Now:yyyy-MM-dd HH:mm:ss};Type:ERROR ----------");
     msg.Add(content);
     msg.Add("---------- END ----------");
+    msg.Add("");
 
     lock (_logLock)
       File.AppendAllLines(fullPath, msg);
@@ -535,7 +611,8 @@ public sealed class PluginManager : IAsyncDisposable
         "---------- START ----------",
         $"---------- Source:{source};Date:{DateTime.Now:yyyy-MM-dd HH:mm:ss};Type:LOAD_ERROR ----------",
         error.ToString(),
-        "---------- END ----------"
+        "---------- END ----------",
+        ""
       ];
       lock (_logLock)
         File.AppendAllLines(Path.Combine(_config.LogPath, $"PluginManager-{DateTime.Now:yyyy-MM}.log"), msg);
@@ -560,5 +637,6 @@ public sealed class PluginManager : IAsyncDisposable
   public async ValueTask DisposeAsync()
   {
     await UnloadAsync().ConfigureAwait(false);
+    _httpHandler.Dispose();
   }
 }

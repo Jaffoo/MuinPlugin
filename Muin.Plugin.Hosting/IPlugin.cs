@@ -29,9 +29,14 @@ public interface IPlugin
   string Author { get; set; }
 
   /// <summary>
-  /// 命令
+  /// 执行插件的命令（例如 /help 更新）
   /// </summary>
   string Command { get; set; }
+
+  /// <summary>
+  /// 插件描述
+  /// </summary>
+  string Desc { get; set; }
 
   /// <summary>
   /// 插件加载完成后调用：初始化资源、注册定时任务
@@ -52,5 +57,5 @@ public interface IPlugin
   /// <param name="msg">消息</param>
   /// <param name="context">插件上下文：配置路径、定时任务注册/取消</param>
   /// <returns></returns>
-  List<PluginMessage> Invoke(string msg, IPluginContext context);
+  (bool success, List<PluginMessage> messages) Invoke(string msg, IPluginContext context);
 }

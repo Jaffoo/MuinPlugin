@@ -31,11 +31,6 @@ public enum PlgMsgSupType
 public class PluginMessage
 {
   /// <summary>
-  /// 返回成功
-  /// </summary>
-  public bool Success { get; set; }
-
-  /// <summary>
   /// 返回消息类型
   /// </summary>
   public PlgMsgType Type { get; set; }
@@ -50,6 +45,17 @@ public class PluginMessage
   /// </summary>
   public string Content { get; set; } = "";
 }
+
+/// <summary>
+/// 单次插件执行的结果
+/// </summary>
+/// <param name="PluginKey">插件唯一标识</param>
+/// <param name="PluginName">插件名</param>
+/// <param name="Messages">插件返回的消息列表</param>
+public sealed record PluginInvokeResult(
+  string PluginKey,
+  string PluginName,
+  IReadOnlyList<PluginMessage> Messages);
 
 /// <summary>
 /// 插件配置存储

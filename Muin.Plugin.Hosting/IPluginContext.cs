@@ -25,6 +25,14 @@ public interface IPluginContext
   string ConfigPath { get; }
 
   /// <summary>
+  /// 宿主提供的共享 HttpClient。每次访问返回一个新实例，底层连接池由管理器统一持有。
+  /// </summary>
+  /// <remarks>
+  /// 可自行 Dispose 而不影响其他插件；如需特殊配置（证书、超时等）请自行创建专用实例。
+  /// </remarks>
+  HttpClient HttpClient { get; }
+
+  /// <summary>
   /// 注册 cron 定时任务。同一 taskKey 重复注册会覆盖旧任务。
   /// </summary>
   /// <param name="taskKey">任务键（插件内唯一）</param>
