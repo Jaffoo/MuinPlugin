@@ -4,7 +4,6 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Authors>子墨Jaffoo</Authors>
     <Title>通用的插件系统</Title>
     <PackageId>Muin.Plugin</PackageId>
