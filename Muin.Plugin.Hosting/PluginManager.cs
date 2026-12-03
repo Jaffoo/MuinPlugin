@@ -283,8 +283,6 @@ public sealed class PluginManager : IAsyncDisposable
     }
   }
 
-  private string GetConfigPath(IPlugin plugin) =>
-    Path.Combine(_config.ConfigPath, plugin.Key + ".json");
 
   /// <summary>
   /// 注册定时任务（由插件上下文回调）
@@ -714,7 +712,7 @@ public sealed class PluginManager : IAsyncDisposable
   /// </summary>
   private sealed class PluginContext(PluginManager manager, IPlugin plugin) : IPluginContext
   {
-    public string ConfigPath => manager.GetConfigPath(plugin);
+    public string ConfigPath => Path.Combine(manager._config.ConfigPath, plugin.Key + ".json");
     public string LogPath => manager._config.LogPath;
     public HttpClient HttpClient => manager.CreateHttpClient();
     public string Schedule(string taskKey, string cronExpression, string message) =>
