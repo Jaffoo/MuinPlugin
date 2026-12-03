@@ -284,7 +284,7 @@ public sealed class PluginManager : IAsyncDisposable
   }
 
   private string GetConfigPath(IPlugin plugin) =>
-    Path.Combine(_config.ConfigPath, plugin.Name + ".json");
+    Path.Combine(_config.ConfigPath, plugin.Key + ".json");
 
   /// <summary>
   /// 注册定时任务（由插件上下文回调）

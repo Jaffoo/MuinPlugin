@@ -1,6 +1,6 @@
 <Solution>
   <Folder Name="/Plugins/">
-    <Project Path="Plugins/DouYin/LiveNotify.csproj" Id="48601a73-baf5-4193-aa82-f8a51c5c2f59" />
+    <Project Path="Plugins/LiveNotify/LiveNotify.csproj" Id="48601a73-baf5-4193-aa82-f8a51c5c2f59" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
