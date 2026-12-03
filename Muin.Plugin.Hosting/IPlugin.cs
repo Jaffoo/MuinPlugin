@@ -29,11 +29,6 @@ public interface IPlugin
   string Author { get; set; }
 
   /// <summary>
-  /// 执行插件的命令（例如 /help 更新）
-  /// </summary>
-  string Command { get; set; }
-
-  /// <summary>
   /// 插件描述
   /// </summary>
   string Desc { get; set; }

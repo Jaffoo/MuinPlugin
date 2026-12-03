@@ -7,13 +7,14 @@
     <Authors>子墨Jaffoo</Authors>
     <Title>通用的插件系统</Title>
     <PackageId>Muin.Plugin</PackageId>
-    <Version>0.0.2</Version>
+    <Version>0.0.3</Version>
     <!-- 固定程序集版本：以后发小版本时，已编译的插件 DLL 仍能被新宿主加载（共享程序集按名称+版本匹配） -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Company>None</Company>
     <Product>Muin</Product>
     <Description>可以集成到任何项目中的插件系统</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
   </PropertyGroup>
 
   <ItemGroup>

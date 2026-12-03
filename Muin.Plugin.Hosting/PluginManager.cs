@@ -217,18 +217,12 @@ public sealed class PluginManager : IAsyncDisposable
   /// 执行插件
   /// </summary>
   /// <param name="msg">消息</param>
-  /// <param name="command">命令，为空则执行所有插件</param>
   /// <returns>各插件的执行结果（含插件标识），执行异常的插件不出现在结果中</returns>
-  public IReadOnlyList<PluginInvokeResult> Invoke(string msg, string command = "")
+  public IReadOnlyList<PluginInvokeResult> Invoke(string msg)
   {
     IReadOnlyList<IPlugin> list;
     lock (_sync)
-    {
-      IEnumerable<IPlugin> source = string.IsNullOrWhiteSpace(command)
-        ? _plugins
-        : _plugins.Where(x => x.Command == command);
-      list = [.. source.Where(x => !_disabledKeys.Contains(x.Key))];
-    }
+      list = [.. _plugins.Where(x => !_disabledKeys.Contains(x.Key))];
 
     List<PluginInvokeResult> results = [];
     foreach (var item in list)

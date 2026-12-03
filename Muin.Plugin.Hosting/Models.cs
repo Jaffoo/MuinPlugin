@@ -12,7 +12,6 @@ public enum PlgMsgType
   Html,
   Markdown,
   Image,
-  Steam,
 }
 
 /// <summary>
@@ -47,6 +46,90 @@ public class PluginMessage
 }
 
 /// <summary>
+/// 消息构建
+/// </summary>
+public class MessageBuild
+{
+  private readonly List<PluginMessage> _msg = [];
+
+  /// <summary>
+  /// 文本
+  /// </summary>
+  /// <param name="content"></param>
+  /// <returns></returns>
+  public MessageBuild Text(string content)
+  {
+    _msg.Add(new() { Content = content, Type = PlgMsgType.Text });
+    return this;
+  }
+  /// <summary>
+  /// 链接
+  /// </summary>
+  /// <param name="link">链接</param>
+  /// <returns></returns>
+  public MessageBuild Link(string link)
+  {
+    _msg.Add(new() { Content = link, Type = PlgMsgType.Link });
+    return this;
+  }
+  /// <summary>
+  /// Json
+  /// </summary>
+  /// <param name="content">文本</param>
+  /// <returns></returns>
+  public MessageBuild Image(string content)
+  {
+    _msg.Add(new() { Content = content, Type = PlgMsgType.Json });
+    return this;
+  }
+  /// <summary>
+  /// XML
+  /// </summary>
+  /// <param name="content">文本</param>
+  /// <returns></returns>
+  public MessageBuild Xml(string content)
+  {
+    _msg.Add(new() { Content = content, Type = PlgMsgType.Xml });
+    return this;
+  }
+  /// <summary>
+  /// Markdown
+  /// </summary>
+  /// <param name="content">文本</param>
+  /// <returns></returns>
+  public MessageBuild Markdown(string content)
+  {
+    _msg.Add(new() { Content = content, Type = PlgMsgType.Markdown });
+    return this;
+  }
+  /// <summary>
+  /// Html
+  /// </summary>
+  /// <param name="content">文本</param>
+  /// <returns></returns>
+  public MessageBuild Html(string content)
+  {
+    _msg.Add(new() { Content = content, Type = PlgMsgType.Html });
+    return this;
+  }
+  /// <summary>
+  /// 图片
+  /// </summary>
+  /// <param name="url">链接</param>
+  /// <returns></returns>
+  public MessageBuild Image(string url, PlgMsgSupType imgType)
+  {
+    _msg.Add(new() { Content = url, Type = PlgMsgType.Image, SupType = imgType });
+    return this;
+  }
+  /// <summary>
+  /// 构建消息
+  /// </summary>
+  /// <returns></returns>
+  public List<PluginMessage> Build() => _msg;
+}
+
+/// <summary>
 /// 单次插件执行的结果
 /// </summary>
 /// <param name="PluginKey">插件唯一标识</param>
@@ -72,13 +155,13 @@ public class PluginConfig
   /// 插件目录
   /// </summary>
   public string PluginPath { get { InitPath(_pluginPath); return _pluginPath; } set => _pluginPath = value; }
-  
+
   private string _dependencePath = "";
   /// <summary>
   /// 插件依赖第三方DLL目录
   /// </summary>
   public string DependencePath { get { InitPath(_dependencePath); return _dependencePath; } set => _dependencePath = value; }
-  
+
   private string _logPath = "";
   /// <summary>
   /// 日志路径

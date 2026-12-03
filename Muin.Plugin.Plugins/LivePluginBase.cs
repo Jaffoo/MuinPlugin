@@ -14,7 +14,6 @@ public abstract class LivePluginBase : IPlugin
   public abstract string Key { get; set; }
   public abstract string Version { get; set; }
   public abstract string Author { get; set; }
-  public abstract string Command { get; set; }
   public abstract string Desc { get; set; }
 
   /// <summary>命令前缀，例如「斗鱼」</summary>
@@ -23,7 +22,7 @@ public abstract class LivePluginBase : IPlugin
   /// <summary>开播状态轮询间隔</summary>
   protected abstract TimeSpan Interval { get; }
 
-  private const string TaskKey = "live-check";
+  private const string TaskKey = "live";
   private const string TimerMessage = "check";
 
   /// <summary>查询单个直播间状态</summary>
@@ -53,13 +52,13 @@ public abstract class LivePluginBase : IPlugin
     if (text == prefix + "关注" || text == prefix + "关注列表")
     {
       var rooms = store.Get("RoomId");
-      return Ok(Text(string.IsNullOrWhiteSpace(rooms) ? "未关注任何主播" : "已关注：" + rooms));
+      return Ok(string.IsNullOrWhiteSpace(rooms) ? "未关注任何主播" : "已关注：" + rooms);
     }
 
     if (text.StartsWith(prefix + "直播", StringComparison.Ordinal))
     {
       var id = text[(prefix + "直播").Length..].Trim();
-      if (string.IsNullOrEmpty(id)) return Ok(Text("用法：" + prefix + "直播+房间号"));
+      if (string.IsNullOrEmpty(id)) return Ok("用法：" + prefix + "直播+房间号");
       try
       {
         using var http = context.HttpClient;
@@ -68,54 +67,55 @@ public abstract class LivePluginBase : IPlugin
       }
       catch (Exception e)
       {
-        return Ok(Text("查询失败：" + e.Message));
+        return Ok("查询失败：" + e.Message);
       }
     }
 
     if (text.StartsWith(prefix + "关注", StringComparison.Ordinal))
     {
       var id = text[(prefix + "关注").Length..].Trim();
-      if (string.IsNullOrEmpty(id)) return Ok(Text("用法：" + prefix + "关注+房间号"));
+      if (string.IsNullOrEmpty(id)) return Ok("用法：" + prefix + "关注+房间号");
       var rooms = SplitList(store.Get("RoomId"));
       if (rooms.Remove(id))
       {
         store.Set("RoomId", JoinList(rooms));
         store.Set("LiveStatus", RemoveStatus(store.Get("LiveStatus"), id));
-        return Ok(Text("已取消关注 " + id));
+        return Ok("已取消关注 " + id);
       }
       rooms.Add(id);
       store.Set("RoomId", JoinList(rooms));
-      return Ok(Text("已关注 " + id));
+      return Ok("已关注 " + id);
     }
 
     if (text.StartsWith(prefix + "通知", StringComparison.Ordinal))
     {
       var user = text[(prefix + "通知").Length..].Trim();
-      if (string.IsNullOrEmpty(user)) return Ok(Text("用法：" + prefix + "通知+用户OpenID"));
+      if (string.IsNullOrEmpty(user)) return Ok("用法：" + prefix + "通知+用户OpenID");
       var users = SplitList(store.Get("Users"));
       if (users.Remove(user))
       {
         store.Set("Users", JoinList(users));
-        return Ok(Text("已删除通知用户 " + user));
+        return Ok("已删除通知用户 " + user);
       }
       users.Add(user);
       store.Set("Users", JoinList(users));
-      return Ok(Text("已添加通知用户 " + user));
+      return Ok("已添加通知用户 " + user);
     }
 
     if (text == prefix + "帮助")
-      return Ok(Text(HelpText()));
+    {
+      var msgb = new MessageBuild();
+      msgb.Text($"{Prefix}直播+房间号：查询直播状态");
+      msgb.Text($"{Prefix}关注：查看已关注");
+      msgb.Text($"{Prefix}关注+房间号：关注 / 取消关注");
+      msgb.Text($"{Prefix}通知+用户OpenID：添加 / 移除开播通知用户");
+      msgb.Text($"{Prefix}帮助：查看帮助");
+      return (true,msgb.Build());
+    }
 
     // 不是本插件的命令：不产生消息，避免干扰其它插件
     return (false, []);
   }
-
-  private string HelpText() =>
-    $"{Prefix}直播+房间号：查询直播状态\n" +
-    $"{Prefix}关注：查看已关注\n" +
-    $"{Prefix}关注+房间号：关注 / 取消关注\n" +
-    $"{Prefix}通知+用户OpenID：添加 / 移除开播通知用户\n" +
-    $"{Prefix}帮助：查看帮助";
 
   /// <summary>定时轮询：状态由未开播变为开播时推送通知</summary>
   private void CheckLiveTimer(IPluginContext context)
@@ -146,7 +146,7 @@ public abstract class LivePluginBase : IPlugin
   private static void PushLive(
     IPluginContext context,
     PluginConfigStore store,
-    IReadOnlyList<PluginMessage> messages)
+    List<PluginMessage> messages)
   {
     var users = SplitList(store.Get("Users"));
     if (users.Count == 0 || messages.Count == 0) return;
@@ -222,19 +222,9 @@ public abstract class LivePluginBase : IPlugin
   }
   #endregion
 
-  protected static PluginMessage Text(string content) => new()
-  {
-    Type = PlgMsgType.Text,
-    Content = content
-  };
-
-  protected static PluginMessage Image(string url) => new()
-  {
-    Type = PlgMsgType.Image,
-    SupType = PlgMsgSupType.Url,
-    Content = url
-  };
-
   protected static (bool success, List<PluginMessage> messages) Ok(params PluginMessage[] items) =>
     (true, new List<PluginMessage>(items));
+
+  protected static (bool success, List<PluginMessage> messages) Ok(params string[] items)=>
+    (true, items.Select(x => new PluginMessage() { Content = x, Type = PlgMsgType.Text }).ToList());
 }

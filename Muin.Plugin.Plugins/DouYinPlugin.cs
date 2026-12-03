@@ -9,50 +9,44 @@ namespace Muin.QQBotPlugin.Plugins;
 /// 直播间信息从 https://live.douyin.com/{抖音号} 页面内嵌的 RSC 数据解析，
 /// 用 BCL 的正则 + System.Text.Json 替代原来的 AngleSharp + Newtonsoft.Json，插件 DLL 零外部依赖。
 /// </summary>
-public sealed class DouYinPlugin : LivePluginBase
+public sealed partial class DouYinPlugin : LivePluginBase
 {
   public override string Name { get; set; } = "抖音直播";
-  public override string Key { get; set; } = "douyin.live";
+  public override string Key { get; set; } = "douyin";
   public override string Version { get; set; } = "0.0.2";
   public override string Author { get; set; } = "子墨Jaffoo";
-  public override string Command { get; set; } = "抖音直播";
   public override string Desc { get; set; } = "抖音直播查询 / 关注 / 开播通知，输入【抖音直播+抖音号】";
 
   protected override string Prefix => "抖音";
   protected override TimeSpan Interval => TimeSpan.FromMinutes(2);
 
-  private static readonly Regex ScriptRegex = new(
-    @"<script[^>]*\bnonce\b[^>]*>([\s\S]*?)</script>",
-    RegexOptions.IgnoreCase | RegexOptions.Compiled);
+  private static readonly Regex ScriptRegex = ScriptR();
 
-  private static readonly Regex KeyRegex = new(@"\b([a-z]+):\[", RegexOptions.Compiled);
+  private static readonly Regex KeyRegex = KeyR();
 
   protected override async Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string uid, HttpClient http)
   {
+    var msg = new MessageBuild();
     using var info = await GetRoomInfoAsync(uid, http);
-    if (info is null) return ([Text("暂未获取到直播间信息")], false);
+    if (info is null) return (msg.Text("暂未获取到直播间信息").Build(), false);
 
     var root = info.RootElement;
     if (!root.TryGetProperty("room", out var room) ||
         !root.TryGetProperty("anchor", out var anchor))
-      return ([Text("暂未获取到直播间信息")], false);
+      return (msg.Text("暂未获取到直播间信息").Build(), false);
 
     var nickname = ReadString(anchor, "nickname");
     if (ReadInt(room, "status") != 2)
-      return ([Text(nickname + "暂未开播")], false);
+      return (msg.Text(nickname + "暂未开播").Build(), false);
 
-    List<PluginMessage> messages =
-    [
-      Text("主播：" + nickname),
-      Text("标题：" + ReadString(room, "title")),
-      Text("连接：https://live.douyin.com/" + uid),
-      Text("封面："),
-    ];
+    msg.Text("主播：" + nickname);
+    msg.Text("标题：" + ReadString(room, "title"));
+    msg.Markdown("连接：<https://live.douyin.com/" + uid + ">");
     if (room.TryGetProperty("cover", out var cover) &&
         cover.TryGetProperty("url_list", out var urls) &&
         urls.ValueKind == JsonValueKind.Array && urls.GetArrayLength() > 0)
-      messages.Add(Image(urls[0].GetString() ?? ""));
-    return (messages, true);
+      msg.Image(urls[0].GetString() ?? "");
+    return (msg.Build(), true);
   }
 
   /// <summary>
@@ -89,9 +83,8 @@ public sealed class DouYinPlugin : LivePluginBase
 
         using var obj = JsonDocument.Parse("{" + part + "}");
         var key = keyMatch.Groups[1].Value;
-        JsonElement list;
         // 页面里的键有时是单字母（旧插件取匹配串首字符），两种都兼容
-        if (!obj.RootElement.TryGetProperty(key, out list) &&
+        if (!obj.RootElement.TryGetProperty(key, out JsonElement list) &&
             !obj.RootElement.TryGetProperty(key[..1], out list)) continue;
         if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() < 4) continue;
 
@@ -109,4 +102,9 @@ public sealed class DouYinPlugin : LivePluginBase
     }
     return null;
   }
+
+  [GeneratedRegex(@"<script[^>]*\bnonce\b[^>]*>([\s\S]*?)</script>", RegexOptions.IgnoreCase | RegexOptions.Compiled, "zh-CN")]
+  private static partial Regex ScriptR();
+  [GeneratedRegex(@"\b([a-z]+):\[", RegexOptions.Compiled)]
+  private static partial Regex KeyR();
 }
