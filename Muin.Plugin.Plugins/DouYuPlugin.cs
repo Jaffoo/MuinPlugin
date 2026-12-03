@@ -42,11 +42,11 @@ public sealed class DouYuPlugin : LivePluginBase
 
     msg.Text("主播：" + nickname + "正在直播");
     msg.Text("标题：" + ReadString(room, "room_name"));
-    msg.Text("连接：<tttps://www.douyu.com/" + roomId + ">");
+    msg.Markdown("连接：<https://www.douyu.com/" + roomId + ">");
     msg.Text("开播时间：" + startTime);
 
     var cover = NormalizeUrl(ReadString(room, "room_pic"));
-    if (!string.IsNullOrWhiteSpace(cover)) msg.Image(cover);
+    if (!string.IsNullOrWhiteSpace(cover)) msg.Image(cover, PlgMsgSupType.Url);
     return (msg.Build(), true);
   }
 }

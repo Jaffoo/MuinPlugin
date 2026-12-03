@@ -77,7 +77,7 @@ public class MessageBuild
   /// </summary>
   /// <param name="content">文本</param>
   /// <returns></returns>
-  public MessageBuild Image(string content)
+  public MessageBuild Json(string content)
   {
     _msg.Add(new() { Content = content, Type = PlgMsgType.Json });
     return this;

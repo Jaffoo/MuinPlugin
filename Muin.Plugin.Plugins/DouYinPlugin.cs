@@ -45,7 +45,7 @@ public sealed partial class DouYinPlugin : LivePluginBase
     if (room.TryGetProperty("cover", out var cover) &&
         cover.TryGetProperty("url_list", out var urls) &&
         urls.ValueKind == JsonValueKind.Array && urls.GetArrayLength() > 0)
-      msg.Image(urls[0].GetString() ?? "");
+      msg.Image(urls[0].GetString() ?? "", PlgMsgSupType.Url);
     return (msg.Build(), true);
   }
 
