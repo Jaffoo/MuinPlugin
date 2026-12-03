@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Authors>子墨Jaffoo</Authors>
     <Title>通用的插件系统</Title>
     <PackageId>Muin.Plugin</PackageId>
-    <Version>0.0.4</Version>
+    <Version>0.0.5</Version>
     <!-- 固定程序集版本：以后发小版本时，已编译的插件 DLL 仍能被新宿主加载（共享程序集按名称+版本匹配） -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Company>None</Company>
