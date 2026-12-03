@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LiveNotify;
 using Muin.Plugin.Hosting;
 
-namespace Muin.QQBotPlugin.Plugins;
+namespace LiveNotify;
 
 /// <summary>
 /// 抖音直播查询插件。由旧版 UnifyBot / IPluginBase 插件迁移到 Muin.Plugin 接口。

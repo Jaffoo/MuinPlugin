@@ -1,7 +1,8 @@
 using System.Text.Json;
+using LiveNotify;
 using Muin.Plugin.Hosting;
 
-namespace Muin.QQBotPlugin.Plugins;
+namespace LiveNotify;
 
 /// <summary>
 /// 斗鱼直播查询插件。由旧版 UnifyBot / IPluginBase 插件迁移到 Muin.Plugin 接口。

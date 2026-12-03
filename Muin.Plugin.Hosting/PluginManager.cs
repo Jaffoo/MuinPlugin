@@ -715,6 +715,7 @@ public sealed class PluginManager : IAsyncDisposable
   private sealed class PluginContext(PluginManager manager, IPlugin plugin) : IPluginContext
   {
     public string ConfigPath => manager.GetConfigPath(plugin);
+    public string LogPath => manager._config.LogPath;
     public HttpClient HttpClient => manager.CreateHttpClient();
     public string Schedule(string taskKey, string cronExpression, string message) =>
       manager.Schedule(plugin, taskKey, cronExpression, message);
@@ -757,7 +758,7 @@ public sealed class PluginManager : IAsyncDisposable
   public void Log(IPlugin plugin, string content)
   {
     List<string> msg = [];
-    var fullPath = Path.Combine(_config.LogPath, plugin.Name + "-" + DateTime.Now.ToString("yyyy-MM") + ".log");
+    var fullPath = Path.Combine(_config.LogPath, "System-" + plugin.Key + "-" + DateTime.Now.ToString("yyyy-MM") + ".log");
 
     msg.Add("---------- START ----------");
     msg.Add($"---------- Key:{plugin.Key};Name:{plugin.Name};Version:{plugin.Version};Date:{DateTime.Now:yyyy-MM-dd HH:mm:ss};Type:ERROR ----------");

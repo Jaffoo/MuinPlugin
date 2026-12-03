@@ -1,24 +1,16 @@
 using System.Text.Json;
 
-namespace Muin.QQBotPlugin.Plugins;
+namespace LiveNotify;
 
 /// <summary>
 /// 插件配置存储。以 JSON 键值文件替代旧框架的 GetConfig / SaveConfig，
 /// 文件路径由 <see cref="Muin.Plugin.Hosting.IPluginContext.ConfigPath"/> 提供。
 /// </summary>
-internal sealed class PluginConfigStore
+internal sealed class PluginConfigStore(string path)
 {
   // 定时任务与消息处理可能并发读写同一配置文件，全局串行化读写
   private static readonly Lock FileLock = new();
-
-  private readonly string _path;
-  private readonly Dictionary<string, string> _values;
-
-  public PluginConfigStore(string path)
-  {
-    _path = path;
-    _values = Read(path);
-  }
+  private readonly Dictionary<string, string> _values = Read(path);
 
   private static Dictionary<string, string> Read(string path)
   {
@@ -26,15 +18,15 @@ internal sealed class PluginConfigStore
     {
       try
       {
-        if (!File.Exists(path)) return new(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(path)) return [with(StringComparer.OrdinalIgnoreCase)];
         var json = File.ReadAllText(path);
         return JsonSerializer.Deserialize<Dictionary<string, string>>(json)
-          ?? new(StringComparer.OrdinalIgnoreCase);
+          ?? [with(StringComparer.OrdinalIgnoreCase)];
       }
       catch
       {
         // 配置损坏时不阻断插件运行，按空配置重新开始
-        return new(StringComparer.OrdinalIgnoreCase);
+        return [with(StringComparer.OrdinalIgnoreCase)];
       }
     }
   }
@@ -50,12 +42,14 @@ internal sealed class PluginConfigStore
     lock (FileLock)
     {
       _values[key] = value;
-      var dir = Path.GetDirectoryName(_path);
+      var dir = Path.GetDirectoryName(path);
       if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-      File.WriteAllText(_path, JsonSerializer.Serialize(_values, new JsonSerializerOptions
+      JsonSerializerOptions jsonSerializerOptions = new()
       {
         WriteIndented = true
-      }));
+      };
+      JsonSerializerOptions options = jsonSerializerOptions;
+      File.WriteAllText(path, JsonSerializer.Serialize(_values, options));
     }
   }
 }

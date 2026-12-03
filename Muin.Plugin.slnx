@@ -1,8 +1,10 @@
 <Solution>
+  <Folder Name="/Plugins/">
+    <Project Path="Plugins/DouYin/LiveNotify.csproj" Id="48601a73-baf5-4193-aa82-f8a51c5c2f59" />
+  </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
   </Folder>
   <Project Path="Muin.Plugin.Hosting/Muin.Plugin.Hosting.csproj" Id="b6d3a9e1-4c7f-4e2a-9d15-8a3f0c6e2b74" />
-  <Project Path="Muin.Plugin.Plugins/Muin.QQBotPlugin.Plugins.csproj" Id="0455d650-6a34-4431-9288-d8e94553d4f3" />
   <Project Path="Muin.Plugin.Test/Muin.QQBotPlugin.Test.csproj" Id="039ac641-7eaf-41aa-85ec-0fb29a5374ea" />
 </Solution>

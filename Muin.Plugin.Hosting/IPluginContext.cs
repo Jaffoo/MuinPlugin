@@ -72,6 +72,11 @@ public interface IPluginContext
   string ConfigPath { get; }
 
   /// <summary>
+  /// 日志路径
+  /// </summary>
+  string LogPath { get; }
+
+  /// <summary>
   /// 宿主提供的共享 HttpClient。每次访问返回一个新实例，底层连接池由管理器统一持有。
   /// </summary>
   /// <remarks>

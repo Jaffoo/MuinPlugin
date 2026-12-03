@@ -7,8 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 宿主接口程序集由宿主进程（Muin.Plugin NuGet 包）提供，插件输出目录不复制它 -->
-    <ProjectReference Include="..\Muin.Plugin.Hosting\Muin.Plugin.Hosting.csproj" Private="false" />
+    <ProjectReference Include="..\..\Muin.Plugin.Hosting\Muin.Plugin.Hosting.csproj" />
   </ItemGroup>
 
 </Project>

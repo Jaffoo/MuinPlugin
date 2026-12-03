@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Muin.Plugin.Hosting;
 
-namespace Muin.QQBotPlugin.Plugins;
+namespace LiveNotify;
 
 /// <summary>
 /// 直播查询类插件的公共逻辑：关注 / 通知用户管理、定时轮询开播状态、开播推送。
@@ -110,7 +110,7 @@ public abstract class LivePluginBase : IPlugin
       msgb.Text($"{Prefix}关注+房间号：关注 / 取消关注");
       msgb.Text($"{Prefix}通知+用户OpenID：添加 / 移除开播通知用户");
       msgb.Text($"{Prefix}帮助：查看帮助");
-      return (true,msgb.Build());
+      return (true, msgb.Build());
     }
 
     // 不是本插件的命令：不产生消息，避免干扰其它插件
@@ -133,11 +133,11 @@ public abstract class LivePluginBase : IPlugin
         var status = store.Get("LiveStatus");
         if (ReadStatus(status, room) == isLive) continue;
         store.Set("LiveStatus", WriteStatus(status, room, isLive));
-        if (isLive) PushLive(context, store, messages);
+        if (isLive) PushLive(context, this, store, messages);
       }
       catch (Exception e)
       {
-        WriteLog(context, $"轮询 {room} 失败：{e}");
+        WriteLog(context, this, $"轮询 {room} 失败：{e}");
       }
     }
   }
@@ -145,6 +145,7 @@ public abstract class LivePluginBase : IPlugin
   /// <summary>把开播消息交给宿主，主动推送给每个通知用户</summary>
   private static void PushLive(
     IPluginContext context,
+    IPlugin plugin,
     PluginConfigStore store,
     List<PluginMessage> messages)
   {
@@ -155,17 +156,15 @@ public abstract class LivePluginBase : IPlugin
     {
       // Push 只表示宿主已受理，真正的发送由宿主异步完成
       if (!context.Push(user, PluginTargetType.User, messages))
-        WriteLog(context, $"推送 {user} 失败：宿主未受理");
+        WriteLog(context, plugin, $"推送 {user} 失败：宿主未受理");
     }
   }
 
-  private static void WriteLog(IPluginContext context, string content)
+  public static void WriteLog(IPluginContext context, IPlugin plugin, string content)
   {
     try
     {
-      var path = Path.ChangeExtension(context.ConfigPath, ".log");
-      var dir = Path.GetDirectoryName(path);
-      if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+      var path = Path.Combine(context.LogPath, plugin.Key + "-" + DateTime.Now.ToString("yyyy-MM") + ".log");
       File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {content}{Environment.NewLine}");
     }
     catch { /* 日志失败不影响插件 */ }
@@ -225,6 +224,6 @@ public abstract class LivePluginBase : IPlugin
   protected static (bool success, List<PluginMessage> messages) Ok(params PluginMessage[] items) =>
     (true, new List<PluginMessage>(items));
 
-  protected static (bool success, List<PluginMessage> messages) Ok(params string[] items)=>
+  protected static (bool success, List<PluginMessage> messages) Ok(params string[] items) =>
     (true, items.Select(x => new PluginMessage() { Content = x, Type = PlgMsgType.Text }).ToList());
 }
