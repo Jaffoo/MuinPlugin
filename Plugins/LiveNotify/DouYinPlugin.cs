@@ -42,7 +42,7 @@ public sealed partial class DouYinPlugin : LivePluginBase
 
     msg.Text("主播：" + nickname);
     msg.Text("标题：" + ReadString(room, "title"));
-    msg.Markdown("连接：https://live.douyin.com/" + uid);
+    msg.Markdown("连接：<https://live.douyin.com/" + uid + ">");
     if (room.TryGetProperty("cover", out var cover) &&
         cover.TryGetProperty("url_list", out var urls) &&
         urls.ValueKind == JsonValueKind.Array && urls.GetArrayLength() > 0)

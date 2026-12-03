@@ -43,7 +43,7 @@ public sealed class DouYuPlugin : LivePluginBase
 
     msg.Text("主播：" + nickname + "正在直播");
     msg.Text("标题：" + ReadString(room, "room_name"));
-    msg.Markdown("连接：https://www.douyu.com/" + roomId);
+    msg.Markdown("连接：<https://www.douyu.com/" + roomId + ">");
     msg.Text("开播时间：" + startTime);
 
     var cover = NormalizeUrl(ReadString(room, "room_pic"));
