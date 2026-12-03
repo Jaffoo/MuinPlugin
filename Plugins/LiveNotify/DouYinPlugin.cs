@@ -25,7 +25,7 @@ public sealed partial class DouYinPlugin : LivePluginBase
 
   private static readonly Regex KeyRegex = KeyR();
 
-  protected override async Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string uid, HttpClient http)
+  public override async Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string uid, HttpClient http)
   {
     var msg = new MessageBuild();
     using var info = await GetRoomInfoAsync(uid, http);
@@ -82,8 +82,13 @@ public sealed partial class DouYinPlugin : LivePluginBase
         var part = arr.RootElement[1].GetString();
         if (string.IsNullOrWhiteSpace(part)) continue;
 
-        using var obj = JsonDocument.Parse("{" + part + "}");
         var key = keyMatch.Groups[1].Value;
+        // 抖音 RSC 片段的顶层键不带引号（形如 d:[...]）。
+        // Newtonsoft.Json 宽松解析可以直接吃，System.Text.Json 严格模式会抛异常，先补上双引号。
+        var normalized = part.StartsWith(key, StringComparison.Ordinal)
+          ? "\"" + key + "\"" + part[key.Length..]
+          : "\"" + key + "\":" + part;
+        using var obj = JsonDocument.Parse("{" + normalized + "}");
         // 页面里的键有时是单字母（旧插件取匹配串首字符），两种都兼容
         if (!obj.RootElement.TryGetProperty(key, out JsonElement list) &&
             !obj.RootElement.TryGetProperty(key[..1], out list)) continue;

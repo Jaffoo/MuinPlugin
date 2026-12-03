@@ -19,7 +19,7 @@ public sealed class DouYuPlugin : LivePluginBase
   protected override string Prefix => "斗鱼";
   protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
 
-  protected override async Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string roomId, HttpClient http)
+  public override async Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string roomId, HttpClient http)
   {
     var msg = new MessageBuild();
     var json = await http.GetStringAsync("https://www.douyu.com/betard/" + Uri.EscapeDataString(roomId));

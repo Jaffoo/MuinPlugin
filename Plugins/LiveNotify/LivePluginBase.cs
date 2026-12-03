@@ -26,7 +26,7 @@ public abstract class LivePluginBase : IPlugin
   private const string TimerMessage = "check";
 
   /// <summary>查询单个直播间状态</summary>
-  protected abstract Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string roomId, HttpClient http);
+  public abstract Task<(List<PluginMessage> messages, bool isLive)> CheckLiveAsync(string roomId, HttpClient http);
 
   /// <summary>插件加载：注册定时轮询（主动推送通道由宿主注入，插件无需知道宿主地址）</summary>
   public void OnLoad(IPluginContext context) => context.Schedule(TaskKey, Interval, TimerMessage);

@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Muin.Plugin.Hosting\Muin.Plugin.Hosting.csproj" />
+    <ProjectReference Include="..\Plugins\LiveNotify\LiveNotify.csproj" />
   </ItemGroup>
 
 </Project>
